@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+
+# Coverage
+coverage/
+
+# Lock files
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+
+# Generated files
+*.generated.ts
+*.generated.js
+prisma/migrations/
+
+# Temporary files
+*.tmp
+.cache/
+
+# Logs
+*.log
+
+# Visual regression test outputs
+tests/integration/renderer-parity/__diffs__/
+tests/integration/renderer-parity/__actual__/

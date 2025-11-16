@@ -1,0 +1,88 @@
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+.turbo/
+
+# Environment variables
+.env
+.env*.local
+.env.production
+.env.development
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+
+# Testing
+coverage/
+*.lcov
+.nyc_output/
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+.parcel-cache/
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Package manager lock files (keep pnpm-lock.yaml)
+package-lock.json
+yarn.lock
+
+# TypeScript
+*.tsbuildinfo
+
+# Prisma
+prisma/migrations/*_snapshot.json
+
+# Docker
+docker-compose.override.yml
+
+# S3/MinIO data (local development)
+data/
+.minio/
+
+# FFmpeg temp files
+/tmp/frames/
+*.mp4
+*.webm
+*.mov
+*.avi
+!tests/fixtures/*.mp4
+!tests/fixtures/*.webm
+
+# Visual regression test outputs
+tests/integration/renderer-parity/__diffs__/
+tests/integration/renderer-parity/__actual__/
+
+# Misc
+.turbo/
+.vercel/

@@ -1,0 +1,88 @@
+FROM node:20-alpine AS base
+
+# Install system dependencies for skia-canvas and FFmpeg
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    cairo-dev \
+    jpeg-dev \
+    pango-dev \
+    giflib-dev \
+    pixman-dev \
+    ffmpeg
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.1
+
+# Set working directory
+WORKDIR /app
+
+# Copy workspace configuration
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY .npmrc ./
+
+# Copy all package.json files for workspace dependencies
+COPY packages/core/package.json ./packages/core/
+COPY packages/renderer/package.json ./packages/renderer/
+COPY packages/shaders/package.json ./packages/shaders/
+COPY packages/ffmpeg/package.json ./packages/ffmpeg/
+COPY apps/worker/package.json ./apps/worker/
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY packages/core ./packages/core
+COPY packages/renderer ./packages/renderer
+COPY packages/shaders ./packages/shaders
+COPY packages/ffmpeg ./packages/ffmpeg
+COPY apps/worker ./apps/worker
+COPY infra/prisma ./infra/prisma
+COPY tsconfig.json ./
+
+# Build packages
+RUN pnpm --filter @video-editor/core build
+RUN pnpm --filter @video-editor/shaders build
+RUN pnpm --filter @video-editor/renderer build
+RUN pnpm --filter @video-editor/ffmpeg build
+
+# Build worker
+WORKDIR /app/apps/worker
+RUN pnpm build
+
+# Production stage
+FROM node:20-alpine AS production
+
+# Install runtime dependencies
+RUN apk add --no-cache \
+    cairo \
+    jpeg \
+    pango \
+    giflib \
+    pixman \
+    ffmpeg
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.1
+
+WORKDIR /app
+
+# Copy built artifacts
+COPY --from=base /app/packages/core/dist ./packages/core/dist
+COPY --from=base /app/packages/core/package.json ./packages/core/
+COPY --from=base /app/packages/renderer/dist ./packages/renderer/dist
+COPY --from=base /app/packages/renderer/package.json ./packages/renderer/
+COPY --from=base /app/packages/shaders/dist ./packages/shaders/dist
+COPY --from=base /app/packages/shaders/package.json ./packages/shaders/
+COPY --from=base /app/packages/ffmpeg/dist ./packages/ffmpeg/dist
+COPY --from=base /app/packages/ffmpeg/package.json ./packages/ffmpeg/
+COPY --from=base /app/apps/worker/dist ./apps/worker/dist
+COPY --from=base /app/apps/worker/package.json ./apps/worker/
+COPY --from=base /app/apps/worker/node_modules ./apps/worker/node_modules
+COPY --from=base /app/node_modules ./node_modules
+COPY --from=base /app/infra/prisma ./infra/prisma
+
+WORKDIR /app/apps/worker
+
+CMD ["node", "dist/main.js"]

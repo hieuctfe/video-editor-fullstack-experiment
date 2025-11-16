@@ -1,0 +1,128 @@
+// Prisma schema for video editor
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hashed with bcrypt
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  projects     Project[]
+  assets       Asset[]
+  exportJobs   ExportJob[]
+  collaborations ProjectCollaborator[]
+}
+
+model Project {
+  id        String   @id @default(uuid())
+  name      String
+  data      String   // Project JSON (entire Project entity) - serialized as string for SQLite
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  owner         User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  collaborators ProjectCollaborator[]
+  exportJobs    ExportJob[]
+
+  @@index([ownerId])
+}
+
+model ProjectCollaborator {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  role      String   // 'owner' | 'editor' | 'viewer'
+  createdAt DateTime @default(now())
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Asset {
+  id            String   @id @default(uuid())
+  filename      String
+  type          String   // 'image' | 'video' | 'audio'
+  mimeType      String
+  size          BigInt
+  bucketKey     String   // S3 object key
+  width         Int?
+  height        Int?
+  duration      Float?
+  status        String   @default("pending") // 'pending' | 'processing' | 'ready' | 'error'
+  transcodedKey String?  // Transcoded version S3 key
+  ownerId       String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model Font {
+  id        String   @id @default(uuid())
+  family    String
+  weight    Int
+  style     String   // 'normal' | 'italic'
+  bucketKey String   // S3 object key for TTF/OTF file
+  metadata  String   // Font metrics, glyph count, etc. - serialized as string for SQLite
+  createdAt DateTime @default(now())
+
+  @@unique([family, weight, style])
+}
+
+model ExportJob {
+  id          String    @id @default(uuid())
+  projectId   String
+  userId      String
+  settings    String    // Export settings (resolution, fps, format) - serialized as string for SQLite
+  status      String    @default("pending") // 'pending' | 'processing' | 'completed' | 'failed'
+  progress    Float     @default(0) // 0-1
+  outputKey   String?   // S3 key for output video
+  error       String?   // Error message if failed
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  // Relations
+  project Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events  JobEvent[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model JobEvent {
+  id        String   @id @default(uuid())
+  jobId     String
+  type      String   // 'started' | 'progress' | 'completed' | 'failed'
+  message   String?
+  metadata  String?  // Additional event data - serialized as string for SQLite
+  createdAt DateTime @default(now())
+
+  // Relations
+  job ExportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([createdAt])
+}

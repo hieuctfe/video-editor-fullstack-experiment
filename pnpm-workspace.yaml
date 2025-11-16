@@ -1,0 +1,6 @@
+packages:
+  # Shared packages
+  - 'packages/*'
+
+  # Applications
+  - 'apps/*'

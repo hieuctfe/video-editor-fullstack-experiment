@@ -1,0 +1,40 @@
+{
+  "name": "@video-editor/renderer",
+  "version": "1.0.0",
+  "description": "Single-source rendering engine for video editor",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@video-editor/core": "workspace:*",
+    "@video-editor/shaders": "workspace:*",
+    "opentype.js": "^1.3.4",
+    "pixi.js": "^7.3.2",
+    "skia-canvas": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.6",
+    "@vitest/coverage-v8": "^1.2.0",
+    "pixelmatch": "^5.3.0",
+    "pngjs": "^7.0.0",
+    "tsup": "^8.0.1",
+    "vitest": "^1.2.0"
+  }
+}

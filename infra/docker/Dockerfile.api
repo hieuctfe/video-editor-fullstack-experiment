@@ -1,0 +1,57 @@
+FROM node:20-alpine AS base
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.1
+
+# Set working directory
+WORKDIR /app
+
+# Copy workspace configuration
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY .npmrc ./
+
+# Copy all package.json files for workspace dependencies
+COPY packages/core/package.json ./packages/core/
+COPY apps/api/package.json ./apps/api/
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY packages/core ./packages/core
+COPY apps/api ./apps/api
+COPY infra/prisma ./infra/prisma
+COPY tsconfig.json ./
+
+# Build core package
+RUN pnpm --filter @video-editor/core build
+
+# Generate Prisma client
+WORKDIR /app/apps/api
+RUN pnpm prisma generate
+
+# Build API
+RUN pnpm build
+
+# Production stage
+FROM node:20-alpine AS production
+
+# Install pnpm
+RUN npm install -g pnpm@8.15.1
+
+WORKDIR /app
+
+# Copy built artifacts
+COPY --from=base /app/packages/core/dist ./packages/core/dist
+COPY --from=base /app/packages/core/package.json ./packages/core/
+COPY --from=base /app/apps/api/dist ./apps/api/dist
+COPY --from=base /app/apps/api/package.json ./apps/api/
+COPY --from=base /app/apps/api/node_modules ./apps/api/node_modules
+COPY --from=base /app/node_modules ./node_modules
+COPY --from=base /app/infra/prisma ./infra/prisma
+
+WORKDIR /app/apps/api
+
+EXPOSE 3000
+
+CMD ["node", "dist/main.js"]

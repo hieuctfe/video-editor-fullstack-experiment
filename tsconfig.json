@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "composite": true,
+    "incremental": true,
+    "paths": {
+      "@video-editor/core": ["./packages/core/src/index.ts"],
+      "@video-editor/renderer": ["./packages/renderer/src/index.ts"],
+      "@video-editor/shaders": ["./packages/shaders/src/index.ts"],
+      "@video-editor/ui-kit": ["./packages/ui-kit/src/index.ts"],
+      "@video-editor/ffmpeg": ["./packages/ffmpeg/src/index.ts"]
+    }
+  },
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/renderer" },
+    { "path": "./packages/shaders" },
+    { "path": "./packages/ui-kit" },
+    { "path": "./packages/ffmpeg" },
+    { "path": "./apps/web" },
+    { "path": "./apps/api" },
+    { "path": "./apps/worker" }
+  ],
+  "files": [],
+  "exclude": ["node_modules", "dist", "build", ".next"]
+}

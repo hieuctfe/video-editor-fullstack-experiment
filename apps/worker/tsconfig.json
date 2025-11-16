@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "ES2021",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "sourceMap": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022"],
+    "paths": {
+      "@video-editor/core": ["../../packages/core/src/index.ts"],
+      "@video-editor/renderer": ["../../packages/renderer/src/index.ts"],
+      "@video-editor/ffmpeg": ["../../packages/ffmpeg/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "**/*spec.ts"],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/renderer" },
+    { "path": "../../packages/ffmpeg" }
+  ]
+}

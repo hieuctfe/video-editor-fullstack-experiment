@@ -1,0 +1,1153 @@
+openapi: 3.0.3
+info:
+  title: Video Editor API
+  version: 1.0.0
+  description: |
+    REST API for browser-based video editor with server-side rendering.
+
+    ## Authentication
+    All endpoints except /auth require JWT bearer token in Authorization header.
+
+    ## Rate Limiting
+    - Anonymous: 10 req/min
+    - Authenticated: 100 req/min
+    - Export jobs: 10 concurrent per user
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development
+  - url: https://api.videoeditor.example.com
+    description: Production
+
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: projects
+    description: Project CRUD operations
+  - name: assets
+    description: Asset upload and management
+  - name: fonts
+    description: Font upload and registry
+  - name: jobs
+    description: Export job management
+
+paths:
+  /auth/signup:
+    post:
+      tags: [auth]
+      summary: Create new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                name:
+                  type: string
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  accessToken:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email already exists
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  accessToken:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects:
+    get:
+      tags: [projects]
+      summary: List user projects
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Projects list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectSummary'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [projects]
+      summary: Create new project
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, data]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                data:
+                  $ref: '#/components/schemas/Project'
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects/{id}:
+    get:
+      tags: [projects]
+      summary: Get project by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Project details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Project'
+                  ownerId:
+                    type: string
+                  createdAt:
+                    type: string
+                    format: date-time
+                  updatedAt:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags: [projects]
+      summary: Update project
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                data:
+                  $ref: '#/components/schemas/Project'
+      responses:
+        '200':
+          description: Project updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [projects]
+      summary: Delete project
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Project deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /projects/{id}/collaborators:
+    post:
+      tags: [projects]
+      summary: Add collaborator to project
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                role:
+                  type: string
+                  enum: [editor, viewer]
+      responses:
+        '201':
+          description: Collaborator added
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/upload-url:
+    post:
+      tags: [assets]
+      summary: Get signed URL for asset upload
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, contentType, size]
+              properties:
+                filename:
+                  type: string
+                contentType:
+                  type: string
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 104857600  # 100MB
+      responses:
+        '200':
+          description: Signed upload URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assetId:
+                    type: string
+                    format: uuid
+                  uploadUrl:
+                    type: string
+                    format: uri
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /assets/{id}/complete:
+    post:
+      tags: [assets]
+      summary: Mark asset upload as complete
+      description: Call after uploading to signed URL
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Asset metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assets/{id}:
+    get:
+      tags: [assets]
+      summary: Get asset metadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Asset details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [assets]
+      summary: Delete asset
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Asset deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /fonts:
+    get:
+      tags: [fonts]
+      summary: List available fonts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Fonts list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fonts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Font'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [fonts]
+      summary: Upload custom font
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Font uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Font'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /jobs:
+    post:
+      tags: [jobs]
+      summary: Create export job
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId, settings]
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                settings:
+                  $ref: '#/components/schemas/ExportSettings'
+      responses:
+        '201':
+          description: Job created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /jobs/{id}:
+    get:
+      tags: [jobs]
+      summary: Get export job status
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+
+    ProjectSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ownerId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Project:
+      type: object
+      required: [id, version, seed, width, height, fps, duration, sampleRate, tracks, assets, fonts]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        seed:
+          type: integer
+        width:
+          type: integer
+          minimum: 1
+          maximum: 7680
+        height:
+          type: integer
+          minimum: 1
+          maximum: 7680
+        fps:
+          type: number
+          minimum: 1
+          maximum: 120
+        duration:
+          type: number
+          minimum: 0.01
+        sampleRate:
+          type: integer
+          enum: [44100, 48000]
+        background:
+          $ref: '#/components/schemas/Color'
+        tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Track'
+        assets:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/AssetRef'
+        fonts:
+          type: array
+          items:
+            $ref: '#/components/schemas/FontSpec'
+
+    Track:
+      type: object
+      required: [id, kind, clips]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [video, audio]
+        clips:
+          type: array
+          items:
+            $ref: '#/components/schemas/Clip'
+        name:
+          type: string
+        muted:
+          type: boolean
+
+    Clip:
+      type: object
+      required: [id, start, end]
+      properties:
+        id:
+          type: string
+        start:
+          type: number
+        end:
+          type: number
+        layer:
+          $ref: '#/components/schemas/Layer'
+        audioAssetId:
+          type: string
+        name:
+          type: string
+
+    Layer:
+      oneOf:
+        - $ref: '#/components/schemas/VideoLayer'
+        - $ref: '#/components/schemas/ImageLayer'
+        - $ref: '#/components/schemas/TextLayer'
+        - $ref: '#/components/schemas/ShapeLayer'
+      discriminator:
+        propertyName: kind
+
+    VideoLayer:
+      type: object
+      required: [kind, assetId, in, out, transform, fx]
+      properties:
+        kind:
+          type: string
+          enum: [video]
+        assetId:
+          type: string
+        in:
+          type: number
+        out:
+          type: number
+        transform:
+          $ref: '#/components/schemas/Transform'
+        fx:
+          type: array
+          items:
+            $ref: '#/components/schemas/Effect'
+
+    ImageLayer:
+      type: object
+      required: [kind, assetId, transform, fx]
+      properties:
+        kind:
+          type: string
+          enum: [image]
+        assetId:
+          type: string
+        transform:
+          $ref: '#/components/schemas/Transform'
+        fx:
+          type: array
+          items:
+            $ref: '#/components/schemas/Effect'
+
+    TextLayer:
+      type: object
+      required: [kind, text, font, textStyle, transform, fx]
+      properties:
+        kind:
+          type: string
+          enum: [text]
+        text:
+          type: string
+        font:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+        textStyle:
+          $ref: '#/components/schemas/TextStyle'
+        transform:
+          $ref: '#/components/schemas/Transform'
+        fx:
+          type: array
+          items:
+            $ref: '#/components/schemas/Effect'
+
+    ShapeLayer:
+      type: object
+      required: [kind, shape, transform, fx]
+      properties:
+        kind:
+          type: string
+          enum: [shape]
+        shape:
+          $ref: '#/components/schemas/ShapeSpec'
+        transform:
+          $ref: '#/components/schemas/Transform'
+        fx:
+          type: array
+          items:
+            $ref: '#/components/schemas/Effect'
+
+    Transform:
+      type: object
+      required: [anchor, position, scale, rotation, opacity]
+      properties:
+        anchor:
+          $ref: '#/components/schemas/Vec2'
+        position:
+          $ref: '#/components/schemas/KeyframedVec2'
+        scale:
+          $ref: '#/components/schemas/KeyframedVec2'
+        rotation:
+          $ref: '#/components/schemas/KeyframedNumber'
+        opacity:
+          $ref: '#/components/schemas/KeyframedNumber'
+
+    KeyframedVec2:
+      type: object
+      required: [keyframes]
+      properties:
+        keyframes:
+          type: array
+          items:
+            type: object
+            required: [t, value]
+            properties:
+              t:
+                type: number
+              value:
+                $ref: '#/components/schemas/Vec2'
+              ease:
+                type: string
+
+    KeyframedNumber:
+      type: object
+      required: [keyframes]
+      properties:
+        keyframes:
+          type: array
+          items:
+            type: object
+            required: [t, value]
+            properties:
+              t:
+                type: number
+              value:
+                type: number
+              ease:
+                type: string
+
+    Effect:
+      oneOf:
+        - $ref: '#/components/schemas/DropShadow'
+        - $ref: '#/components/schemas/Blur'
+        - $ref: '#/components/schemas/ColorMatrix'
+        - $ref: '#/components/schemas/Glow'
+        - $ref: '#/components/schemas/ChromaKey'
+      discriminator:
+        propertyName: kind
+
+    DropShadow:
+      type: object
+      required: [kind, offset, color, blur]
+      properties:
+        kind:
+          type: string
+          enum: [dropShadow]
+        offset:
+          $ref: '#/components/schemas/Vec2'
+        color:
+          $ref: '#/components/schemas/Color'
+        blur:
+          type: number
+        opacity:
+          type: number
+
+    Blur:
+      type: object
+      required: [kind, radius]
+      properties:
+        kind:
+          type: string
+          enum: [blur]
+        radius:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    ColorMatrix:
+      type: object
+      required: [kind, matrix]
+      properties:
+        kind:
+          type: string
+          enum: [colorMatrix]
+        matrix:
+          type: array
+          items:
+            type: number
+          minItems: 20
+          maxItems: 20
+
+    Glow:
+      type: object
+      required: [kind, color, intensity, radius]
+      properties:
+        kind:
+          type: string
+          enum: [glow]
+        color:
+          $ref: '#/components/schemas/Color'
+        intensity:
+          type: number
+          minimum: 0
+          maximum: 10
+        radius:
+          type: number
+
+    ChromaKey:
+      type: object
+      required: [kind, targetColor, tolerance]
+      properties:
+        kind:
+          type: string
+          enum: [chromaKey]
+        targetColor:
+          $ref: '#/components/schemas/Color'
+        tolerance:
+          type: number
+          minimum: 0
+          maximum: 1
+        softness:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    Vec2:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+
+    Color:
+      type: object
+      required: [r, g, b, a]
+      properties:
+        r:
+          type: integer
+          minimum: 0
+          maximum: 255
+        g:
+          type: integer
+          minimum: 0
+          maximum: 255
+        b:
+          type: integer
+          minimum: 0
+          maximum: 255
+        a:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    TextStyle:
+      type: object
+      required: [fontSize, color, align, baseline]
+      properties:
+        fontSize:
+          type: number
+        color:
+          $ref: '#/components/schemas/Color'
+        align:
+          type: string
+          enum: [left, center, right]
+        baseline:
+          type: string
+          enum: [top, middle, bottom]
+        lineHeight:
+          type: number
+        letterSpacing:
+          type: number
+
+    ShapeSpec:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [rectangle, circle, path]
+        fill:
+          $ref: '#/components/schemas/Color'
+        stroke:
+          type: object
+          properties:
+            color:
+              $ref: '#/components/schemas/Color'
+            width:
+              type: number
+        width:
+          type: number
+        height:
+          type: number
+        radius:
+          type: number
+        path:
+          type: string
+
+    FontSpec:
+      type: object
+      required: [id, family, weight, style]
+      properties:
+        id:
+          type: string
+        family:
+          type: string
+        weight:
+          type: integer
+        style:
+          type: string
+          enum: [normal, italic]
+        url:
+          type: string
+        path:
+          type: string
+
+    AssetRef:
+      type: object
+      required: [id, filename, type, mimeType, size, status]
+      properties:
+        id:
+          type: string
+        filename:
+          type: string
+        type:
+          type: string
+          enum: [image, video, audio]
+        mimeType:
+          type: string
+        size:
+          type: integer
+        url:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        duration:
+          type: number
+        status:
+          type: string
+          enum: [pending, processing, ready, error]
+        transcodedUrl:
+          type: string
+
+    Asset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        filename:
+          type: string
+        type:
+          type: string
+          enum: [image, video, audio]
+        mimeType:
+          type: string
+        size:
+          type: integer
+        width:
+          type: integer
+        height:
+          type: integer
+        duration:
+          type: number
+        status:
+          type: string
+          enum: [pending, processing, ready, error]
+        createdAt:
+          type: string
+          format: date-time
+
+    Font:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        family:
+          type: string
+        weight:
+          type: integer
+        style:
+          type: string
+          enum: [normal, italic]
+        url:
+          type: string
+          format: uri
+
+    ExportSettings:
+      type: object
+      required: [format, resolution, fps]
+      properties:
+        format:
+          type: string
+          enum: [mp4, webm]
+        resolution:
+          type: object
+          required: [width, height]
+          properties:
+            width:
+              type: integer
+            height:
+              type: integer
+        fps:
+          type: number
+
+    ExportJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        settings:
+          $ref: '#/components/schemas/ExportSettings'
+        status:
+          type: string
+          enum: [pending, processing, completed, failed]
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        outputUrl:
+          type: string
+          format: uri
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        pages:
+          type: integer
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              details:
+                type: array
+                items:
+                  type: object
+
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
