@@ -6,3 +6,4 @@
 
 export * from './presets';
 export * from './compiler';
+export * from './text-utils';

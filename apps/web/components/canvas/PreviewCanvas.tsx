@@ -3,7 +3,13 @@
 import { useEffect, useRef } from 'react';
 import { useEditorStore } from '../../stores/editor';
 import { TransformHandles } from './TransformHandles';
-import { compileEffect, type CompiledKeyframes } from '@video-editor/core';
+import {
+  compileEffect,
+  compileTextEffect,
+  calculateCharacterPositionsWithCanvas,
+  type CompiledKeyframes,
+  type TextAnimationData
+} from '@video-editor/core';
 
 export function PreviewCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -214,7 +220,154 @@ export function PreviewCanvas() {
     }
   };
 
+  /**
+   * Check if layer has text-specific animation effects
+   */
+  const hasTextAnimations = (layer: any): boolean => {
+    if (!layer.animations || layer.animations.length === 0) return false;
+
+    const textAnimationTypes = ['typewriter', 'fadePerCharacter', 'slidePerWord', 'blurIn'];
+    return layer.animations.some((anim: any) =>
+      anim.enabled && textAnimationTypes.includes(anim.type)
+    );
+  };
+
+  /**
+   * Render text layer with character-level animations
+   */
+  const renderAnimatedTextLayer = (ctx: CanvasRenderingContext2D, layer: any) => {
+    const {
+      content,
+      fontSize,
+      fontFamily,
+      color,
+      fontWeight,
+      fontStyle,
+      align,
+      letterSpacing,
+      lineHeight
+    } = layer;
+
+    const text = content || 'Text';
+    const currentTime = playhead / 1000; // Convert to seconds
+
+    ctx.font = `${fontStyle || 'normal'} ${fontWeight || 400} ${fontSize || 48}px ${fontFamily || 'Arial'}`;
+    ctx.textBaseline = 'middle';
+
+    // Calculate character positions
+    const characters = calculateCharacterPositionsWithCanvas(
+      ctx,
+      text,
+      fontSize || 48,
+      fontFamily || 'Arial',
+      letterSpacing || 0,
+      lineHeight || 1.2,
+      fontWeight || 400,
+      fontStyle || 'normal',
+      align || 'center'
+    );
+
+    // Process each text animation effect
+    const textAnimations: TextAnimationData[] = [];
+    if (layer.animations) {
+      layer.animations.forEach((effect: any) => {
+        if (!effect.enabled) return;
+
+        const textAnimData = compileTextEffect(
+          effect,
+          text,
+          fontSize || 48,
+          fontFamily || 'Arial',
+          letterSpacing || 0,
+          lineHeight || 1.2,
+          fontWeight || 400,
+          fontStyle || 'normal',
+          align || 'center'
+        );
+
+        if (textAnimData) {
+          textAnimations.push(textAnimData);
+        }
+      });
+    }
+
+    // Render each character with animations applied
+    characters.forEach((charInfo, index) => {
+      let charOpacity = 1;
+      let offsetX = 0;
+      let offsetY = 0;
+      let visible = true;
+
+      // Apply all text animations to this character
+      textAnimations.forEach((animData) => {
+        if (animData.type === 'typewriter' && animData.characterTimings) {
+          const timing = animData.characterTimings.find(t => t.charIndex === index);
+          if (timing) {
+            // Character is only visible after its startTime
+            if (currentTime < timing.startTime) {
+              visible = false;
+            }
+          }
+        }
+
+        if (animData.type === 'fadePerCharacter' && animData.characterTimings) {
+          const timing = animData.characterTimings.find(t => t.charIndex === index);
+          if (timing) {
+            if (currentTime < timing.startTime) {
+              charOpacity = 0;
+            } else if (currentTime >= timing.startTime && currentTime <= timing.endTime) {
+              // Fade in progress
+              const progress = (currentTime - timing.startTime) / (timing.endTime - timing.startTime);
+              charOpacity *= progress;
+            }
+            // else: fully visible (charOpacity stays 1)
+          }
+        }
+
+        if (animData.type === 'slidePerWord' && animData.wordTimings) {
+          // Find which word this character belongs to
+          // For simplicity, we'll apply the effect based on character index
+          // In a more sophisticated implementation, we'd track word membership
+          const wordIndex = Math.floor(index / 5); // Rough approximation: ~5 chars per word
+          const timing = animData.wordTimings[wordIndex];
+
+          if (timing) {
+            if (currentTime < timing.startTime) {
+              offsetX = timing.offset.x;
+              offsetY = timing.offset.y;
+              charOpacity = 0;
+            } else if (currentTime >= timing.startTime && currentTime <= timing.endTime) {
+              // Slide in progress
+              const progress = (currentTime - timing.startTime) / (timing.endTime - timing.startTime);
+              offsetX = timing.offset.x * (1 - progress);
+              offsetY = timing.offset.y * (1 - progress);
+              charOpacity *= progress;
+            }
+            // else: fully in position (offsets stay 0)
+          }
+        }
+      });
+
+      // Skip invisible characters
+      if (!visible || charOpacity <= 0) return;
+
+      // Render this character
+      ctx.save();
+      ctx.globalAlpha = charOpacity;
+      ctx.fillStyle = color || '#ffffff';
+      ctx.fillText(charInfo.char, charInfo.x + offsetX, charInfo.y + offsetY);
+      ctx.restore();
+    });
+  };
+
   const renderTextLayer = (ctx: CanvasRenderingContext2D, layer: any) => {
+    // Check if layer has text animations
+    if (hasTextAnimations(layer)) {
+      renderAnimatedTextLayer(ctx, layer);
+      return;
+    }
+
+    // Standard text rendering (no animations)
     const { content, fontSize, fontFamily, color, fontWeight, fontStyle, align, letterSpacing, lineHeight } = layer;
 
     ctx.font = `${fontStyle || 'normal'} ${fontWeight || 400} ${fontSize || 48}px ${fontFamily || 'Arial'}`;

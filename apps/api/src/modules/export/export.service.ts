@@ -4,7 +4,12 @@ import * as path from 'path';
 import * as fs from 'fs/promises';
 import { createCanvas, CanvasRenderingContext2D } from 'canvas';
 import { spawn } from 'child_process';
-import { compileEffect } from '@video-editor/core';
+import {
+  compileEffect,
+  compileTextEffect,
+  calculateCharacterPositionsWithCanvas,
+  type TextAnimationData
+} from '@video-editor/core';
 
 @Injectable()
 export class ExportService {
@@ -270,7 +275,7 @@ export class ExportService {
               this.renderShapeLayer(ctx, layer);
               break;
             case 'text':
-              this.renderTextLayer(ctx, layer);
+              this.renderTextLayer(ctx, layer, currentTime);
               break;
             case 'image':
             case 'video':
@@ -320,7 +325,152 @@ export class ExportService {
     }
   }
 
-  private renderTextLayer(ctx: any, layer: any) {
+  /**
+   * Check if layer has text-specific animation effects
+   */
+  private hasTextAnimations(layer: any): boolean {
+    if (!layer.animations || layer.animations.length === 0) return false;
+
+    const textAnimationTypes = ['typewriter', 'fadePerCharacter', 'slidePerWord', 'blurIn'];
+    return layer.animations.some((anim: any) =>
+      anim.enabled && textAnimationTypes.includes(anim.type)
+    );
+  }
+
+  /**
+   * Render text layer with character-level animations
+   */
+  private renderAnimatedTextLayer(ctx: any, layer: any, currentTime: number) {
+    const {
+      content,
+      fontSize,
+      fontFamily,
+      color,
+      fontWeight,
+      fontStyle,
+      align,
+      letterSpacing,
+      lineHeight
+    } = layer;
+
+    const text = content || 'Text';
+    const currentTimeSec = currentTime / 1000; // Convert to seconds
+
+    ctx.font = `${fontStyle || 'normal'} ${fontWeight || 400} ${fontSize || 48}px ${fontFamily || 'Arial'}`;
+    ctx.textBaseline = 'middle';
+
+    // Calculate character positions
+    const characters = calculateCharacterPositionsWithCanvas(
+      ctx,
+      text,
+      fontSize || 48,
+      fontFamily || 'Arial',
+      letterSpacing || 0,
+      lineHeight || 1.2,
+      fontWeight || 400,
+      fontStyle || 'normal',
+      align || 'center'
+    );
+
+    // Process each text animation effect
+    const textAnimations: TextAnimationData[] = [];
+    if (layer.animations) {
+      layer.animations.forEach((effect: any) => {
+        if (!effect.enabled) return;
+
+        const textAnimData = compileTextEffect(
+          effect,
+          text,
+          fontSize || 48,
+          fontFamily || 'Arial',
+          letterSpacing || 0,
+          lineHeight || 1.2,
+          fontWeight || 400,
+          fontStyle || 'normal',
+          align || 'center'
+        );
+
+        if (textAnimData) {
+          textAnimations.push(textAnimData);
+        }
+      });
+    }
+
+    // Render each character with animations applied
+    characters.forEach((charInfo, index) => {
+      let charOpacity = 1;
+      let offsetX = 0;
+      let offsetY = 0;
+      let visible = true;
+
+      // Apply all text animations to this character
+      textAnimations.forEach((animData) => {
+        if (animData.type === 'typewriter' && animData.characterTimings) {
+          const timing = animData.characterTimings.find(t => t.charIndex === index);
+          if (timing) {
+            // Character is only visible after its startTime
+            if (currentTimeSec < timing.startTime) {
+              visible = false;
+            }
+          }
+        }
+
+        if (animData.type === 'fadePerCharacter' && animData.characterTimings) {
+          const timing = animData.characterTimings.find(t => t.charIndex === index);
+          if (timing) {
+            if (currentTimeSec < timing.startTime) {
+              charOpacity = 0;
+            } else if (currentTimeSec >= timing.startTime && currentTimeSec <= timing.endTime) {
+              // Fade in progress
+              const progress = (currentTimeSec - timing.startTime) / (timing.endTime - timing.startTime);
+              charOpacity *= progress;
+            }
+            // else: fully visible (charOpacity stays 1)
+          }
+        }
+
+        if (animData.type === 'slidePerWord' && animData.wordTimings) {
+          // Find which word this character belongs to
+          const wordIndex = Math.floor(index / 5); // Rough approximation: ~5 chars per word
+          const timing = animData.wordTimings[wordIndex];
+
+          if (timing) {
+            if (currentTimeSec < timing.startTime) {
+              offsetX = timing.offset.x;
+              offsetY = timing.offset.y;
+              charOpacity = 0;
+            } else if (currentTimeSec >= timing.startTime && currentTimeSec <= timing.endTime) {
+              // Slide in progress
+              const progress = (currentTimeSec - timing.startTime) / (timing.endTime - timing.startTime);
+              offsetX = timing.offset.x * (1 - progress);
+              offsetY = timing.offset.y * (1 - progress);
+              charOpacity *= progress;
+            }
+            // else: fully in position (offsets stay 0)
+          }
+        }
+      });
+
+      // Skip invisible characters
+      if (!visible || charOpacity <= 0) return;
+
+      // Render this character
+      ctx.save();
+      ctx.globalAlpha = charOpacity;
+      ctx.fillStyle = color || '#FFFFFF';
+      ctx.fillText(charInfo.char, charInfo.x + offsetX, charInfo.y + offsetY);
+      ctx.restore();
+    });
+  }
+
+  private renderTextLayer(ctx: any, layer: any, currentTime: number) {
+    // Check if layer has text animations
+    if (this.hasTextAnimations(layer)) {
+      this.renderAnimatedTextLayer(ctx, layer, currentTime);
+      return;
+    }
+
+    // Standard text rendering (no animations)
     const { content, fontSize, fontFamily, color, fontWeight, fontStyle, align, letterSpacing, lineHeight } = layer;
 
     ctx.font = `${fontStyle || 'normal'} ${fontWeight || 400} ${fontSize || 48}px ${fontFamily || 'Arial'}`;

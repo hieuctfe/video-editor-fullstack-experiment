@@ -8,6 +8,7 @@
 import type { AnimationEffect } from '../schema/animations';
 import type { Keyframe } from '../schema/transform';
 import type { Easing } from '../schema/types';
+import { calculateCharacterPositions, groupCharactersIntoWords } from './text-utils';
 
 /**
  * Compiled keyframes for a transform property
@@ -17,6 +18,16 @@ export interface CompiledKeyframes {
   scale?: Keyframe<{ x: number; y: number }>[];
   rotation?: Keyframe<number>[];
   opacity?: Keyframe<number>[];
+}
+
+/**
+ * Text-specific animation data for character/word-level effects
+ */
+export interface TextAnimationData {
+  type: 'typewriter' | 'fadePerCharacter' | 'slidePerWord' | 'blurIn';
+  effect: AnimationEffect;
+  characterTimings?: Array<{ charIndex: number; startTime: number; endTime: number; opacity: number }>;
+  wordTimings?: Array<{ wordIndex: number; startTime: number; endTime: number; offset: { x: number; y: number }; opacity: number }>;
 }
 
 /**
@@ -58,15 +69,91 @@ export function compileEffect(
     case 'elastic':
       return compileElasticEffect(effect, baseTransform, startTime, endTime);
 
-    // Text effects are handled differently in renderer
+    // Text effects don't compile to simple keyframes
     case 'typewriter':
     case 'fadePerCharacter':
     case 'slidePerWord':
     case 'blurIn':
-      return {}; // Text effects don't compile to simple keyframes
+      return {}; // These are handled by compileTextEffect() instead
 
     default:
       return {};
+  }
+}
+
+/**
+ * Compile text-specific animation effects
+ * Returns timing data for character/word-level animations
+ */
+export function compileTextEffect(
+  effect: AnimationEffect,
+  textContent: string,
+  fontSize: number,
+  fontFamily: string,
+  letterSpacing: number,
+  lineHeight: number,
+  fontWeight: number | string,
+  fontStyle: string,
+  align: 'left' | 'center' | 'right'
+): TextAnimationData | null {
+  const { startTime, duration } = effect;
+  const endTime = startTime + duration;
+
+  switch (effect.type) {
+    case 'typewriter':
+      return compileTypewriterEffect(
+        effect,
+        textContent,
+        fontSize,
+        fontFamily,
+        letterSpacing,
+        lineHeight,
+        fontWeight,
+        fontStyle,
+        align,
+        startTime,
+        endTime
+      );
+
+    case 'fadePerCharacter':
+      return compileFadePerCharacterEffect(
+        effect,
+        textContent,
+        fontSize,
+        fontFamily,
+        letterSpacing,
+        lineHeight,
+        fontWeight,
+        fontStyle,
+        align,
+        startTime,
+        endTime
+      );
+
+    case 'slidePerWord':
+      return compileSlidePerWordEffect(
+        effect,
+        textContent,
+        fontSize,
+        fontFamily,
+        letterSpacing,
+        lineHeight,
+        fontWeight,
+        fontStyle,
+        align,
+        startTime,
+        endTime
+      );
+
+    case 'blurIn':
+      // Blur effect will need special handling in renderer
+      return {
+        type: 'blurIn',
+        effect,
+      };
+
+    default:
+      return null;
   }
 }
 
@@ -316,4 +403,200 @@ export function applyCompiledEffects(
   }
 
   return result;
+}
+
+/**
+ * Compile typewriter effect
+ * Characters appear one by one from left to right
+ */
+function compileTypewriterEffect(
+  effect: Extract<AnimationEffect, { type: 'typewriter' }>,
+  textContent: string,
+  fontSize: number,
+  fontFamily: string,
+  letterSpacing: number,
+  lineHeight: number,
+  fontWeight: number | string,
+  fontStyle: string,
+  align: 'left' | 'center' | 'right',
+  startTime: number,
+  endTime: number
+): TextAnimationData {
+  // charactersPerSecond parameter available for future use if needed
+  // const charactersPerSecond = effect.charactersPerSecond ?? 10;
+  const characters = calculateCharacterPositions(
+    textContent,
+    fontSize,
+    fontFamily,
+    letterSpacing,
+    lineHeight,
+    fontWeight,
+    fontStyle,
+    align
+  );
+
+  const totalDuration = endTime - startTime;
+  const timePerCharacter = characters.length > 0 ? totalDuration / characters.length : 0;
+
+  const characterTimings = characters.map((_char, index) => {
+    const charStartTime = startTime + index * timePerCharacter;
+    const charEndTime = charStartTime + timePerCharacter;
+
+    return {
+      charIndex: index,
+      startTime: charStartTime,
+      endTime: charEndTime,
+      opacity: 1, // Character is fully visible after it appears
+    };
+  });
+
+  return {
+    type: 'typewriter',
+    effect,
+    characterTimings,
+  };
+}
+
+/**
+ * Compile fade-per-character effect
+ * Characters fade in one after another with staggered timing
+ */
+function compileFadePerCharacterEffect(
+  effect: Extract<AnimationEffect, { type: 'fadePerCharacter' }>,
+  textContent: string,
+  fontSize: number,
+  fontFamily: string,
+  letterSpacing: number,
+  lineHeight: number,
+  fontWeight: number | string,
+  fontStyle: string,
+  align: 'left' | 'center' | 'right',
+  startTime: number,
+  endTime: number
+): TextAnimationData {
+  const stagger = effect.stagger ?? 0.05;
+  const from = effect.from ?? 'start';
+
+  const characters = calculateCharacterPositions(
+    textContent,
+    fontSize,
+    fontFamily,
+    letterSpacing,
+    lineHeight,
+    fontWeight,
+    fontStyle,
+    align
+  );
+
+  // Determine order based on 'from' parameter
+  const indices = characters.map((_, i) => i);
+  if (from === 'end') {
+    indices.reverse();
+  } else if (from === 'center') {
+    // Start from center and go outwards
+    const center = Math.floor(characters.length / 2);
+    const reordered: number[] = [];
+    for (let i = 0; i < characters.length; i++) {
+      const offset = Math.floor(i / 2);
+      const index = i % 2 === 0 ? center + offset : center - offset - 1;
+      if (index >= 0 && index < characters.length) {
+        reordered.push(index);
+      }
+    }
+    indices.splice(0, indices.length, ...reordered);
+  }
+
+  const fadeDuration = 0.3; // Each character takes 0.3s to fade in
+
+  const characterTimings = indices.map((originalIndex, sequenceIndex) => {
+    const charStartTime = startTime + sequenceIndex * stagger;
+    const charEndTime = Math.min(charStartTime + fadeDuration, endTime);
+
+    return {
+      charIndex: originalIndex,
+      startTime: charStartTime,
+      endTime: charEndTime,
+      opacity: 1,
+    };
+  });
+
+  return {
+    type: 'fadePerCharacter',
+    effect,
+    characterTimings,
+  };
+}
+
+/**
+ * Compile slide-per-word effect
+ * Words slide in one by one with staggered timing
+ */
+function compileSlidePerWordEffect(
+  effect: Extract<AnimationEffect, { type: 'slidePerWord' }>,
+  textContent: string,
+  fontSize: number,
+  fontFamily: string,
+  letterSpacing: number,
+  lineHeight: number,
+  fontWeight: number | string,
+  fontStyle: string,
+  align: 'left' | 'center' | 'right',
+  startTime: number,
+  endTime: number
+): TextAnimationData {
+  const stagger = effect.stagger ?? 0.1;
+  const distance = effect.distance ?? 50;
+  const direction = effect.direction;
+
+  const characters = calculateCharacterPositions(
+    textContent,
+    fontSize,
+    fontFamily,
+    letterSpacing,
+    lineHeight,
+    fontWeight,
+    fontStyle,
+    align
+  );
+
+  const words = groupCharactersIntoWords(textContent, characters);
+
+  const slideDuration = 0.5; // Each word takes 0.5s to slide in
+
+  const wordTimings = words.map((_word, wordIndex) => {
+    const wordStartTime = startTime + wordIndex * stagger;
+    const wordEndTime = Math.min(wordStartTime + slideDuration, endTime);
+
+    // Calculate offset based on direction
+    let offsetX = 0;
+    let offsetY = 0;
+    switch (direction) {
+      case 'left':
+        offsetX = -distance;
+        break;
+      case 'right':
+        offsetX = distance;
+        break;
+      case 'up':
+        offsetY = -distance;
+        break;
+      case 'down':
+        offsetY = distance;
+        break;
+    }
+
+    return {
+      wordIndex,
+      startTime: wordStartTime,
+      endTime: wordEndTime,
+      offset: { x: offsetX, y: offsetY },
+      opacity: 1,
+    };
+  });
+
+  return {
+    type: 'slidePerWord',
+    effect,
+    wordTimings,
+  };
 }
